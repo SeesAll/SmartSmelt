@@ -5,7 +5,7 @@
 
 High-performance, preset-based smelting accelerator for **Rust (uMod/Oxide)** with automation-safe behavior, smart fuel pull, and population-aware **AutoTune** scheduling.
 
-Current version **1.2.16**
+Current version **1.2.17**
 
 > Designed for modded servers (2x–1000x+), heavy conveyor automation, and wipe-day peak usage.
 
@@ -18,7 +18,7 @@ Current version **1.2.16**
 - **Single global loop** (no per-oven timers)
 - **Adaptive scaling**: processes more ovens per loop as load increases
 - **Dynamic loop interval**: automatically adjusts tick interval based on active ovens
-- **Smart fuel auto-pull**: pulls only the **additional** wood needed (delta-based)
+- **Smart fuel auto-pull** uses the belt and main inventory first, then the equipped Rust backpack, to pull only the additional wood needed.
 - **Consistent wood-only burn**: lit furnaces follow the selected preset even without ore
 - **Mixing-table acceleration**: recipes use the same selected preset as furnaces
 - **Native-rate accounting**: accelerated idle burn adds only the amount above Rust's built-in 1x consumption

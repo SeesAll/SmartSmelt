@@ -1,5 +1,10 @@
 # Changelog
 
+## Version 1.2.17
+
+- Automatic fuel pull now uses wood from the player's equipped Rust backpack when the belt and main inventory cannot cover the furnace's fuel needs.
+- Counted partial fuel transfers before requesting more wood from another source.
+
 ## Version 1.2.16
 
 This release includes the changes tested since 1.2.5.

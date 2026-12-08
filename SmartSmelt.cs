@@ -7,7 +7,7 @@ using UnityEngine;
 
 namespace Oxide.Plugins
 {
-    [Info("SmartSmelt", "SeesAll", "1.2.16")]
+    [Info("SmartSmelt", "SeesAll", "1.2.17")]
     [Description("Preset-based accelerated smelting with instant sync, adaptive scaling, and smart fuel pull.")]
     public class SmartSmelt : RustPlugin
     {
@@ -880,7 +880,8 @@ namespace Oxide.Plugins
 
         private void OnItemStacked(Item destination, Item source, ItemContainer container, int amount)
         {
-            HandleInputArrival(container, destination, source?.GetOwnerPlayer());
+            if (!(container?.entityOwner is BaseOven)) return;
+            HandleInputArrival(container, destination, source?.GetOwnerPlayer() ?? source?.GetEntityOwner() as BasePlayer);
         }
 
         private void HandleInputArrival(ItemContainer container, Item item, BasePlayer sourcePlayer)
@@ -1835,7 +1836,7 @@ namespace Oxide.Plugins
             if (!SmeltingEnabled) return;
             if (!_config.AutoPullFuelFromPlayer) return;
             if (oven == null || oven.IsDestroyed) return;
-            if (player == null || !player.IsConnected) return;
+            if (player == null || !player.IsConnected || player.inventory == null) return;
 
             var kind = GetKind(oven);
             string fuelShortname = GetFuelShortname(kind);
@@ -1857,14 +1858,14 @@ namespace Oxide.Plugins
             if (need <= 0) return;
             if (fuelScan.RemainingCapacity <= 0) return;
 
-            int available = CountPlayerItem(player, fuelShortname);
-            if (available <= 0) return;
-
-            int toMove = Mathf.Min(need, available);
-            toMove = Mathf.Min(toMove, fuelScan.RemainingCapacity);
+            var inventory = player.inventory;
+            var backpack = inventory.GetBackpackWithInventory()?.contents;
+            long available = (long)CountItem(inventory.containerBelt, fuelShortname) +
+                CountItem(inventory.containerMain, fuelShortname) + CountItem(backpack, fuelShortname);
+            int toMove = (int)Math.Min(available, Math.Min(need, fuelScan.RemainingCapacity));
             if (toMove <= 0) return;
 
-            int moved = PullFuelIntoSlots(player, container, fuelShortname, toMove, fuelScan.Slots);
+            int moved = PullFuelIntoSlots(inventory, backpack, container, fuelShortname, toMove, fuelScan.Slots);
             if (moved > 0)
             {
                 container.MarkDirty();
@@ -1924,12 +1925,6 @@ namespace Oxide.Plugins
             }
 
             return result;
-        }
-
-        private int CountPlayerItem(BasePlayer player, string shortname)
-        {
-            if (player == null || string.IsNullOrEmpty(shortname)) return 0;
-            return CountItem(player.inventory?.containerBelt, shortname) + CountItem(player.inventory?.containerMain, shortname);
         }
 
         private string GetFuelShortname(OvenKind kind)
@@ -2021,9 +2016,10 @@ namespace Oxide.Plugins
             return Mathf.CeilToInt(required);
         }
 
-        private int PullFuelIntoSlots(BasePlayer player, ItemContainer to, string fuelShortname, int amount, List<int> fuelSlots)
+        private int PullFuelIntoSlots(PlayerInventory inventory, ItemContainer backpack, ItemContainer to,
+            string fuelShortname, int amount, List<int> fuelSlots)
         {
-            if (player == null || to == null) return 0;
+            if (inventory == null || to == null) return 0;
             if (amount <= 0) return 0;
 
             int slotCount = Mathf.Max(1, fuelSlots?.Count ?? 0);
@@ -2041,8 +2037,10 @@ namespace Oxide.Plugins
                 int pos = fuelSlots[si];
 
                 int moved = 0;
-                moved += PullFromContainer(player.inventory.containerBelt, to, fuelShortname, want, pos);
-                moved += PullFromContainer(player.inventory.containerMain, to, fuelShortname, want - moved, pos);
+                moved += PullFromContainer(inventory.containerBelt, to, fuelShortname, want, pos);
+                moved += PullFromContainer(inventory.containerMain, to, fuelShortname, want - moved, pos);
+                if (moved < want && backpack != null && inventory.GetBackpackWithInventory()?.contents == backpack)
+                    moved += PullFromContainer(backpack, to, fuelShortname, want - moved, pos);
 
                 movedTotal += moved;
             }
@@ -2074,6 +2072,8 @@ namespace Oxide.Plugins
                     if (it.info.shortname != shortname) continue;
 
                     int take = Mathf.Min(it.amount, amount - moved);
+                    if (to.maxStackSize > 0)
+                        take = Mathf.Min(take, to.maxStackSize);
                     if (take <= 0) continue;
 
                     Item moving = it;
@@ -2092,9 +2092,13 @@ namespace Oxide.Plugins
 
                     if (!movedToTarget)
                     {
-                        if (moving != it)
+                        // Rust can stack part of an item and still report a failed move.
+                        int remainder = Mathf.Clamp(moving.amount, 0, take);
+                        moved += take - remainder;
+                        if (moving != it && remainder > 0)
                         {
-                            it.amount += moving.amount;
+                            it.amount += remainder;
+                            it.MarkDirty();
                             moving.amount = 0;
                             moving.Remove();
                         }
